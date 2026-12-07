@@ -179,6 +179,45 @@
     .girando { display: inline-block; width: 18px; height: 18px; border: 3px solid rgba(255,255,255,.4); border-top-color: #fff; border-radius: 50%; animation: g 0.8s linear infinite; vertical-align: -3px; }
     @keyframes g { to { transform: rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) { .girando { animation-duration: 3s; } }
+
+    /* ---------- Ubicación ---------- */
+    .ayuda { font-size: .82rem; color: var(--gris); margin: 6px 0 0; }
+    .ubic-caja { position: relative; }
+    .sugerencias {
+      border: 2px solid var(--guinda); border-top: 0; border-radius: 0 0 12px 12px; background: #fff;
+      margin-top: -6px; padding-top: 6px; max-height: 320px; overflow: auto;
+    }
+    .sugerencias h4 { margin: 0; padding: 8px 14px 4px; font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: var(--gris); }
+    .sugerencias button {
+      display: block; width: 100%; text-align: left; border: 0; border-top: 1px solid var(--linea); background: none;
+      padding: 11px 14px; min-height: 52px; line-height: 1.3;
+    }
+    .sugerencias button:hover, .sugerencias button:focus-visible { background: var(--guinda-claro); }
+    .sugerencias button b { display: block; color: var(--tinta); font-weight: 700; }
+    .sugerencias button small { color: var(--gris); font-size: .82rem; }
+    .sugerencias .nada { padding: 10px 14px 12px; font-size: .85rem; color: var(--gris); border-top: 1px solid var(--linea); }
+    .ubic-acciones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .chip {
+      border: 2px solid var(--linea); background: #fff; border-radius: 999px; padding: 9px 14px;
+      font-weight: 700; font-size: .88rem; color: var(--guinda-oscuro); min-height: 44px;
+    }
+    .ubic-conf { margin-top: 12px; border: 2px solid #cfe5d7; background: #f3faf5; border-radius: 14px; padding: 12px; }
+    .ubic-estado { font-weight: 700; color: #1f5e3a; font-size: .92rem; overflow-wrap: anywhere; }
+    .ubic-estado a { color: var(--guinda); font-weight: 600; white-space: nowrap; }
+    .mapita { height: 220px; border-radius: 10px; margin-top: 10px; border: 1px solid var(--linea); z-index: 0; }
+    .enlace-quitar { background: none; border: 0; color: #8a1c1c; font-weight: 600; font-size: .85rem; padding: 8px 0 0; min-height: 36px; }
+    .evento-caja { position: relative; }
+    .evento .quien { padding-right: 86px; }
+    .ir-mapa {
+      position: absolute; right: 12px; bottom: 22px; background: var(--guinda-claro); color: var(--guinda-oscuro);
+      border-radius: 999px; padding: 7px 12px; font-size: .82rem; font-weight: 700; text-decoration: none; min-height: 36px;
+      display: inline-flex; align-items: center;
+    }
+    .boton-mapa {
+      display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 10px; text-decoration: none;
+      background: var(--guinda-claro); color: var(--guinda-oscuro) !important; border-radius: 12px; padding: 13px; font-weight: 800;
+    }
+    .ficha .precision { display: block; font-size: .8rem; color: var(--gris); margin-top: 4px; }
   </style>
 </head>
 <body>
@@ -255,7 +294,22 @@
       <input type="text" id="f-nombre" required maxlength="200" placeholder="Ej. Reunión con vecinos de La Pradera">
 
       <label class="campo" for="f-ubicacion">Ubicación</label>
-      <input type="text" id="f-ubicacion" required maxlength="300" placeholder="Ej. Salón ejidal, Chichimequillas">
+      <div class="ubic-caja">
+        <input type="text" id="f-ubicacion" required maxlength="600" autocomplete="off" aria-describedby="ubic-ayuda"
+          placeholder="Escribe el lugar o pega un enlace de Maps">
+        <div class="sugerencias" id="sugerencias" hidden></div>
+      </div>
+      <p class="ayuda" id="ubic-ayuda">Elige una sugerencia para confirmarla en el mapa (opcional).</p>
+      <div class="ubic-acciones">
+        <button type="button" class="chip" id="b-aqui">📍 Estoy aquí</button>
+        <button type="button" class="chip" id="b-marcar">🗺️ Marcar en el mapa</button>
+      </div>
+      <div class="ubic-conf" id="ubic-conf" hidden>
+        <div class="ubic-estado" id="ubic-estado"></div>
+        <div class="mapita" id="mapita" hidden></div>
+        <p class="ayuda" id="mapita-nota" hidden>Toca el mapa para mover el punto.</p>
+        <button type="button" class="enlace-quitar" id="b-quitar">Quitar ubicación del mapa</button>
+      </div>
 
       <div class="dos">
         <div>
@@ -346,6 +400,7 @@ const estado = {
   persona: leer("agenda.persona"),
   equipo: leer("agenda.equipo") || [],
   eventos: leer("agenda.eventos") || [],
+  lugares: leer("agenda.lugares") || [],
   vista: leer("agenda.vista") || "lista",
   pasados: false,
   mes: (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); })(),
@@ -375,18 +430,24 @@ function demo(p) {
   return new Promise((res, rej) => setTimeout(() => {
     if (p.clave !== "demo") { const e = new Error("Clave incorrecta."); e.codigo = "clave"; if (estado.persona) salir(true); return rej(e); }
     if (p.accion === "iniciar") return res({ ok: true, equipo });
-    if (p.accion === "listar") return res({ ok: true, eventos: db.eventos, equipo });
+    if (p.accion === "listar") return res({ ok: true, eventos: db.eventos, lugares: db.lugares || [], equipo });
     if (p.accion === "crear") db.eventos.push({ id: Math.random().toString(16).slice(2, 10), ...p.evento, estado: "Activo", creado_por: p.persona, creado_en: ahora, modificado_por: "", modificado_en: "" });
     const ev = db.eventos.find((x) => x.id === p.id);
     if (p.accion === "editar") Object.assign(ev, p.evento, { modificado_por: p.persona, modificado_en: ahora });
     if (p.accion === "cancelar") Object.assign(ev, { estado: "Cancelado", modificado_por: p.persona, modificado_en: ahora });
     if (p.accion === "reactivar") Object.assign(ev, { estado: "Activo", modificado_por: p.persona, modificado_en: ahora });
+    db.lugares = db.lugares || [];
+    if ((p.accion === "crear" || p.accion === "editar") && ((p.evento.lat !== "" && p.evento.lng !== "") || p.evento.mapa)) {
+      db.lugares = db.lugares.filter((l) => sinAcentos(l.nombre) !== sinAcentos(p.evento.ubicacion));
+      db.lugares.push({ nombre: p.evento.ubicacion, lat: String(p.evento.lat), lng: String(p.evento.lng), mapa: p.evento.mapa });
+    }
     guardar("agenda.demo", db);
-    res({ ok: true, eventos: db.eventos });
+    res({ ok: true, eventos: db.eventos, lugares: db.lugares });
   }, 250));
 }
 
-function ponerEventos(lista) {
+function ponerEventos(lista, lugares) {
+  if (lugares) { estado.lugares = lugares; guardar("agenda.lugares", lugares); }
   estado.eventos = lista || [];
   guardar("agenda.eventos", estado.eventos);
   const d = new Date();
@@ -404,7 +465,7 @@ async function actualizar(silencioso) {
   try {
     const r = await api("listar");
     if (r.equipo) { estado.equipo = r.equipo; guardar("agenda.equipo", r.equipo); }
-    ponerEventos(r.eventos);
+    ponerEventos(r.eventos, r.lugares);
     aviso("");
     if (estado.persona && estado.equipo.length && !estado.equipo.includes(estado.persona)) {
       aviso("Tu nombre ya no está en la lista del equipo. Toca tu nombre arriba para elegir otro.", "error");
@@ -491,9 +552,15 @@ function ordenados() {
   return [...estado.eventos].sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora));
 }
 
+function mapaUrl(e) {
+  if (e.mapa) return e.mapa;
+  if (e.lat && e.lng) return `https://www.google.com/maps/search/?api=1&query=${e.lat},${e.lng}`;
+  return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(e.ubicacion + ", Querétaro");
+}
+
 function tarjeta(e) {
   const t = tipoInfo(e.tipo), canc = e.estado === "Cancelado";
-  return `<button type="button" class="evento${canc ? " cancelado" : ""}" style="${estiloTipo(e.tipo)}" data-id="${esc(e.id)}">
+  return `<div class="evento-caja"><button type="button" class="evento${canc ? " cancelado" : ""}" style="${estiloTipo(e.tipo)}" data-id="${esc(e.id)}">
     <div class="hora">${esc(hora12(e.hora))}</div>
     <div class="cuerpo">
       <div class="titulo">${esc(e.nombre)}</div>
@@ -501,7 +568,7 @@ function tarjeta(e) {
       <span class="etiqueta">${esc(t.corto)}</span>${canc ? ' <span class="etiqueta tag-cancelado">Cancelado</span>' : ""}
       <div class="quien">Agendó: ${esc(e.creado_por)}</div>
     </div>
-  </button>`;
+  </button><a class="ir-mapa" href="${esc(mapaUrl(e))}" target="_blank" rel="noopener" aria-label="Abrir ${esc(e.ubicacion)} en Google Maps">Mapa ↗</a></div>`;
 }
 
 function pintarLista() {
@@ -578,12 +645,183 @@ function abrirFormulario(e) {
   $("#f-hora").value = e ? e.hora : "";
   $("#f-notas").value = e ? e.notas : "";
   document.querySelectorAll('input[name="tipo"]').forEach((r) => (r.checked = e ? r.value === e.tipo : false));
+  $("#f-ubicacion").placeholder = "Escribe el lugar o pega un enlace de Maps";
+  ocultarSug();
+  ponerUbic(e && (e.mapa || (e.lat && e.lng)) ? { lat: e.lat ? +e.lat : null, lng: e.lng ? +e.lng : null, mapa: e.mapa || "", fuente: "guardada" } : null);
   $("#error-form").hidden = true;
   $("#velo-detalle").hidden = true;
   abrir("#velo-form");
   setTimeout(() => $("#f-nombre").focus(), 60);
 }
 $("#boton-agendar").addEventListener("click", () => abrirFormulario(null));
+
+/* ---------- Ubicación: sugerencias, enlace de Maps y mapa ---------- */
+const RE_MAPS = /^https:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|maps\.google\.[a-z.]+|(www\.)?google\.[a-z.]+\/maps)\//i;
+const CENTRO = [20.63, -100.27]; // El Marqués
+let ubic = null, turnoBusqueda = 0, esperaBusqueda = null, mapa = null, punto = null, leaflet = null;
+const sinAcentos = (s) => String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim();
+
+function coordsDeEnlace(u) {
+  const m = u.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || u.match(/[?&](?:q|query|ll|destination)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/) || u.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
+  return m ? { lat: +m[1], lng: +m[2] } : null;
+}
+function nombreDeEnlace(u) {
+  const m = u.match(/\/place\/([^/@?]+)/);
+  try { return m ? decodeURIComponent(m[1].replace(/\+/g, " ")) : ""; } catch (e) { return ""; }
+}
+
+function cargarLeaflet() {
+  if (leaflet) return leaflet;
+  leaflet = new Promise((res, rej) => {
+    const css = document.createElement("link");
+    css.rel = "stylesheet"; css.href = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css";
+    document.head.appendChild(css);
+    const s = document.createElement("script");
+    s.src = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js";
+    s.onload = () => res(window.L); s.onerror = () => { leaflet = null; rej(new Error("mapa")); };
+    document.head.appendChild(s);
+  });
+  return leaflet;
+}
+
+async function mostrarMapa(lat, lng) {
+  $("#mapita").hidden = false; $("#mapita-nota").hidden = false;
+  try {
+    const L = await cargarLeaflet();
+    if (!mapa) {
+      mapa = L.map("mapita", { scrollWheelZoom: false, tap: true });
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(mapa);
+      mapa.on("click", (ev) => {
+        ponerUbic({ lat: +ev.latlng.lat.toFixed(6), lng: +ev.latlng.lng.toFixed(6), mapa: "", fuente: "mapa" }, true);
+      });
+    }
+    const hay = lat != null && lng != null;
+    mapa.setView(hay ? [lat, lng] : CENTRO, hay ? 16 : 11);
+    if (punto) { punto.remove(); punto = null; }
+    if (hay) punto = L.circleMarker([lat, lng], { radius: 11, color: "#fff", weight: 3, fillColor: "#8c1d3f", fillOpacity: 1 }).addTo(mapa);
+    setTimeout(() => mapa.invalidateSize(), 80);
+  } catch (e) {
+    $("#mapita").hidden = true; $("#mapita-nota").hidden = true;
+  }
+}
+
+function ponerUbic(u, mantenerVista) {
+  ubic = u;
+  const caja = $("#ubic-conf");
+  if (!u) { caja.hidden = true; return; }
+  caja.hidden = false;
+  const hay = u.lat != null && u.lng != null;
+  const textos = {
+    lugar: "✓ Lugar guardado del equipo", busqueda: "✓ Ubicación confirmada", enlace: "✓ Enlace de Google Maps guardado",
+    gps: "✓ Tu ubicación actual", mapa: "✓ Punto marcado en el mapa", guardada: "✓ Ubicación confirmada",
+    marcar: "Toca el mapa donde será el evento",
+  };
+  const ver = u.fuente === "marcar" ? "" : ` · <a href="${esc(mapaUrl({ ...u, ubicacion: "" }))}" target="_blank" rel="noopener">Probar en Maps ↗</a>`;
+  $("#ubic-estado").innerHTML = esc(textos[u.fuente] || "✓ Ubicación confirmada") + ver;
+  $("#b-quitar").hidden = u.fuente === "marcar";
+  if (hay || u.fuente === "marcar") {
+    if (mantenerVista && mapa && punto) { punto.setLatLng([u.lat, u.lng]); }
+    else if (mantenerVista && mapa && window.L) { punto = window.L.circleMarker([u.lat, u.lng], { radius: 11, color: "#fff", weight: 3, fillColor: "#8c1d3f", fillOpacity: 1 }).addTo(mapa); }
+    else mostrarMapa(hay ? u.lat : null, hay ? u.lng : null);
+  } else { $("#mapita").hidden = true; $("#mapita-nota").hidden = true; }
+}
+
+function ocultarSug() { $("#sugerencias").hidden = true; $("#sugerencias").innerHTML = ""; }
+
+function pintarSug(propios, delMapa, buscando) {
+  let h = "";
+  if (propios.length) h += `<h4>⭐ Lugares del equipo</h4>` + propios.map((l, i) =>
+    `<button type="button" data-tipo="propio" data-i="${i}"><b>${esc(l.nombre)}</b><small>Ya confirmado</small></button>`).join("");
+  if (buscando) h += `<div class="nada">Buscando en el mapa…</div>`;
+  else if (delMapa) {
+    if (delMapa.length) h += `<h4>📍 En el mapa (Querétaro)</h4>` + delMapa.map((l, i) =>
+      `<button type="button" data-tipo="mapa" data-i="${i}"><b>${esc(l.nombre)}</b><small>${esc(l.detalle)}</small></button>`).join("");
+    else h += `<div class="nada">No apareció en el mapa. Puedes dejar el nombre así, pegar un enlace de Google Maps o usar «Marcar en el mapa».</div>`;
+  }
+  const s = $("#sugerencias");
+  s._propios = propios; s._mapa = delMapa || [];
+  s.innerHTML = h; s.hidden = !h;
+}
+
+async function sugerir(q) {
+  const nq = sinAcentos(q);
+  const propios = nq ? estado.lugares.filter((l) => sinAcentos(l.nombre).includes(nq)).slice(0, 5) : [];
+  if (q.length < 3) { pintarSug(propios, null, false); return; }
+  pintarSug(propios, null, true);
+  const turno = ++turnoBusqueda;
+  try {
+    const url = "https://photon.komoot.io/api/?limit=10&bbox=-100.65,20.0,-99.0,21.7&lat=20.63&lon=-100.27&q=" + encodeURIComponent(q);
+    const j = await (await fetch(url)).json();
+    if (turno !== turnoBusqueda) return;
+    const vistos = new Set();
+    const res = (j.features || []).filter((f) => f.properties.state === "Querétaro").map((f) => {
+      const p = f.properties;
+      const calle = p.street ? p.street + (p.housenumber ? " " + p.housenumber : "") : "";
+      const zona = [p.district || p.locality, p.city || p.county].filter((x, i, a) => x && a.indexOf(x) === i && x !== p.name);
+      return { nombre: p.name || calle, detalle: [calle !== p.name ? calle : "", ...zona].filter(Boolean).join(", ") || "Querétaro",
+        lat: +f.geometry.coordinates[1].toFixed(6), lng: +f.geometry.coordinates[0].toFixed(6), zona: zona[zona.length - 1] || "" };
+    }).filter((r) => r.nombre && !vistos.has(r.nombre + r.detalle) && vistos.add(r.nombre + r.detalle)).slice(0, 5);
+    pintarSug(propios, res, false);
+  } catch (e) {
+    if (turno === turnoBusqueda) pintarSug(propios, [], false);
+  }
+}
+
+$("#f-ubicacion").addEventListener("input", () => {
+  const inp = $("#f-ubicacion"), v = inp.value.trim();
+  const enlace = v.match(/https:\/\/\S+/);
+  if (enlace && RE_MAPS.test(enlace[0])) {
+    const c = coordsDeEnlace(enlace[0]);
+    const texto = v.replace(enlace[0], "").trim();
+    inp.value = texto || nombreDeEnlace(enlace[0]);
+    inp.placeholder = "Escribe un nombre para este lugar";
+    ocultarSug();
+    ponerUbic({ lat: c ? c.lat : null, lng: c ? c.lng : null, mapa: enlace[0], fuente: "enlace" });
+    if (!inp.value) { $("#ubic-ayuda").textContent = "Enlace guardado. Ahora escribe un nombre corto para el lugar (ej. Hacienda Jesús María)."; }
+    inp.focus();
+    return;
+  }
+  $("#ubic-ayuda").textContent = "Elige una sugerencia para confirmarla en el mapa (opcional).";
+  clearTimeout(esperaBusqueda);
+  if (!v) { ocultarSug(); return; }
+  esperaBusqueda = setTimeout(() => sugerir(v), 450);
+});
+$("#f-ubicacion").addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#sugerencias").hidden) { e.stopPropagation(); ocultarSug(); } });
+$("#f-ubicacion").addEventListener("blur", () => setTimeout(() => { if (!$("#sugerencias").contains(document.activeElement)) ocultarSug(); }, 200));
+$("#sugerencias").addEventListener("mousedown", (e) => e.preventDefault());
+$("#sugerencias").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-tipo]"); if (!b) return;
+  const s = $("#sugerencias");
+  if (b.dataset.tipo === "propio") {
+    const l = s._propios[+b.dataset.i];
+    $("#f-ubicacion").value = l.nombre;
+    ponerUbic({ lat: l.lat ? +l.lat : null, lng: l.lng ? +l.lng : null, mapa: l.mapa || "", fuente: "lugar" });
+  } else {
+    const l = s._mapa[+b.dataset.i];
+    $("#f-ubicacion").value = l.zona && !sinAcentos(l.nombre).includes(sinAcentos(l.zona)) ? `${l.nombre}, ${l.zona}` : l.nombre;
+    ponerUbic({ lat: l.lat, lng: l.lng, mapa: "", fuente: "busqueda" });
+  }
+  ocultarSug();
+});
+
+$("#b-aqui").addEventListener("click", () => {
+  const b = $("#b-aqui");
+  if (!navigator.geolocation) { $("#ubic-ayuda").textContent = "Este teléfono no permite compartir la ubicación."; return; }
+  b.disabled = true; b.textContent = "📍 Buscando…";
+  navigator.geolocation.getCurrentPosition((pos) => {
+    b.disabled = false; b.textContent = "📍 Estoy aquí";
+    ponerUbic({ lat: +pos.coords.latitude.toFixed(6), lng: +pos.coords.longitude.toFixed(6), mapa: "", fuente: "gps" });
+    if (!$("#f-ubicacion").value.trim()) { $("#ubic-ayuda").textContent = "Escribe también un nombre para el lugar."; $("#f-ubicacion").focus(); }
+  }, () => {
+    b.disabled = false; b.textContent = "📍 Estoy aquí";
+    $("#ubic-ayuda").textContent = "No se pudo obtener tu ubicación. Revisa que el navegador tenga permiso.";
+  }, { enableHighAccuracy: true, timeout: 15000 });
+});
+$("#b-marcar").addEventListener("click", () => {
+  if (ubic && ubic.lat != null) { mostrarMapa(ubic.lat, ubic.lng); return; }
+  ponerUbic({ lat: null, lng: null, mapa: "", fuente: "marcar" });
+});
+$("#b-quitar").addEventListener("click", () => ponerUbic(null));
 
 $("#form-evento").addEventListener("submit", async (ev) => {
   ev.preventDefault();
@@ -592,7 +830,9 @@ $("#form-evento").addEventListener("submit", async (ev) => {
   const datos = {
     nombre: $("#f-nombre").value.trim(), ubicacion: $("#f-ubicacion").value.trim(),
     fecha: $("#f-fecha").value, hora: $("#f-hora").value, tipo: tipo ? tipo.value : "", notas: $("#f-notas").value.trim(),
+    lat: ubic && ubic.lat != null ? ubic.lat : "", lng: ubic && ubic.lng != null ? ubic.lng : "", mapa: (ubic && ubic.mapa) || "",
   };
+  if (RE_MAPS.test(datos.ubicacion)) { err.textContent = "Escribe un nombre para el lugar (el enlace ya quedó guardado)."; err.hidden = false; $("#f-ubicacion").focus(); return; }
   const falta = !datos.nombre ? ["el nombre del evento", "#f-nombre"] : !datos.ubicacion ? ["la ubicación", "#f-ubicacion"]
     : !datos.fecha ? ["la fecha", "#f-fecha"] : !datos.hora ? ["la hora", "#f-hora"] : !datos.tipo ? ["el tipo de evento", 'input[name="tipo"]'] : null;
   if (falta) { err.textContent = `Falta ${falta[0]}.`; err.hidden = false; $(falta[1]).focus(); return; }
@@ -600,7 +840,7 @@ $("#form-evento").addEventListener("submit", async (ev) => {
   b.disabled = true; b.innerHTML = '<span class="girando"></span> Guardando…'; err.hidden = true;
   try {
     const r = estado.editando ? await api("editar", { id: estado.editando, evento: datos }) : await api("crear", { evento: datos });
-    ponerEventos(r.eventos);
+    ponerEventos(r.eventos, r.lugares);
     cerrarHojas();
     estado.diaSel = datos.fecha;
     estado.mes = new Date(aFecha(datos.fecha).getFullYear(), aFecha(datos.fecha).getMonth(), 1);
@@ -617,12 +857,14 @@ function abrirDetalle(id) {
   const e = estado.eventos.find((x) => x.id === id); if (!e) return;
   const t = tipoInfo(e.tipo), canc = e.estado === "Cancelado";
   $("#det-titulo").textContent = e.nombre;
-  const mapa = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(e.ubicacion);
+  const exacta = !!(e.mapa || (e.lat && e.lng));
   $("#det-cuerpo").innerHTML = `
     <span class="etiqueta" style="${estiloTipo(e.tipo)};margin-top:0">${esc(e.tipo)}</span>${canc ? ' <span class="etiqueta tag-cancelado" style="margin-top:0">Cancelado</span>' : ""}
     <dl class="ficha">
       <dt>Cuándo</dt><dd>${nombreDia(e.fecha).replace(/<[^>]+>/g, "").replace(/^Hoy/, "Hoy · ")}, ${esc(hora12(e.hora))}</dd>
-      <dt>Dónde</dt><dd>${esc(e.ubicacion)}<br><a href="${mapa}" target="_blank" rel="noopener">Abrir en el mapa ↗</a></dd>
+      <dt>Dónde</dt><dd>${esc(e.ubicacion)}
+        <span class="precision">${exacta ? "✓ Ubicación confirmada en el mapa" : "Sin confirmar: Google Maps buscará por el nombre"}</span>
+        <a class="boton-mapa" href="${esc(mapaUrl(e))}" target="_blank" rel="noopener">🗺️ Abrir en Google Maps</a></dd>
       ${e.notas ? `<dt>Notas</dt><dd>${esc(e.notas)}</dd>` : ""}
     </dl>
     <div class="registro">
