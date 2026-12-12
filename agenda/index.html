@@ -342,8 +342,8 @@
       flex: none; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center;
       background: linear-gradient(135deg, var(--dorado-luz), var(--dorado)); color: var(--vino); font-weight: 800; font-size: .8rem; letter-spacing: .04em;
     }
-    .personas #otra-clave { border: 0; background: none; color: rgba(255,255,255,.5); font-weight: 600; font-size: .78rem; letter-spacing: .1em; text-transform: uppercase; min-height: 44px; margin-top: 8px; }
-    .personas #otra-clave:hover { color: var(--dorado-luz); }
+    .personas #descargar { border: 0; background: none; color: rgba(255,255,255,.5); font-weight: 600; font-size: .78rem; letter-spacing: .1em; text-transform: uppercase; min-height: 44px; margin-top: 8px; }
+    .personas #descargar:hover, .personas #descargar:disabled { color: var(--dorado-luz); }
     .pie-entrada { text-align: center; margin-top: 36px; font-size: .62rem; letter-spacing: .26em; text-transform: uppercase; color: rgba(255,255,255,.35); }
 
     .girando { display: inline-block; width: 16px; height: 16px; border: 2px solid rgba(255,255,255,.35); border-top-color: currentColor; border-radius: 50%; animation: g .8s linear infinite; vertical-align: -3px; margin-right: 6px; }
@@ -409,8 +409,7 @@
 <section class="entrada" id="pantalla-entrada" hidden>
  <div class="entrada-caja">
   <div class="marca">
-    <div class="monograma" aria-hidden="true">EL</div>
-    <p class="sobre">Equipo · Eli Luna</p>
+    <div class="monograma" aria-hidden="true">A</div>
     <h1>Agenda <i>del equipo</i></h1>
     <p>Elizabeth Luna · Regidora de El Marqués</p>
   </div>
@@ -691,7 +690,7 @@ function mostrarEntrada() {
 
 function pintarPersonas() {
   $("#lista-personas").innerHTML = estado.equipo.map((n) => `<button type="button" data-persona="${esc(n)}"><span class="ini" aria-hidden="true">${esc(iniciales(n))}</span>${esc(n)}</button>`).join("") +
-    `<button type="button" id="otra-clave" >Usar otra clave</button>`;
+    `<button type="button" id="descargar">Descargar información</button>`;
 }
 
 $("#form-clave").addEventListener("submit", async (ev) => {
@@ -713,10 +712,45 @@ $("#form-clave").addEventListener("submit", async (ev) => {
 
 $("#lista-personas").addEventListener("click", (ev) => {
   const btn = ev.target.closest("button"); if (!btn) return;
-  if (btn.id === "otra-clave") { salir(true); return; }
+  if (btn.id === "descargar") { descargarExcel(btn); return; }
   estado.persona = btn.dataset.persona; guardar("agenda.persona", estado.persona);
   iniciarApp();
 });
+
+// Descarga toda la agenda (sin los eliminados) como archivo de Excel.
+let xlsxLib = null;
+function cargarXLSX() {
+  if (xlsxLib) return xlsxLib;
+  xlsxLib = new Promise((res, rej) => {
+    const s = document.createElement("script");
+    s.src = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js";
+    s.onload = () => res(window.XLSX); s.onerror = () => { xlsxLib = null; rej(new Error("No se pudo preparar el archivo. Revisa tu conexión.")); };
+    document.head.appendChild(s);
+  });
+  return xlsxLib;
+}
+async function descargarExcel(btn) {
+  const txt = btn.textContent;
+  btn.disabled = true; btn.textContent = "Preparando archivo…";
+  try {
+    const [r, XLSX] = await Promise.all([api("listar"), cargarXLSX()]);
+    const filas = [...(r.eventos || [])].sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora)).map((e) => ({
+      "Fecha": e.fecha, "Hora": e.hora, "Evento": e.nombre, "Tipo": e.tipo, "Ubicación": e.ubicacion,
+      "Estado": e.estado === "Cancelado" ? "Cancelado" : "Activo", "Notas": e.notas,
+      "Google Maps": e.mapa || e.lat ? mapaUrl(e) : "",
+      "Agendó": e.creado_por, "Agendado el": e.creado_en, "Último cambio por": e.modificado_por, "Último cambio el": e.modificado_en,
+    }));
+    const hoja = XLSX.utils.json_to_sheet(filas, { header: ["Fecha", "Hora", "Evento", "Tipo", "Ubicación", "Estado", "Notas", "Google Maps", "Agendó", "Agendado el", "Último cambio por", "Último cambio el"] });
+    hoja["!cols"] = [12, 7, 40, 20, 34, 11, 40, 30, 20, 18, 20, 18].map((w) => ({ wch: w }));
+    const libro = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(libro, hoja, "Agenda");
+    XLSX.writeFile(libro, `Agenda equipo Eli Luna ${hoyISO()}.xlsx`);
+    btn.textContent = "Descargado ✓";
+    setTimeout(() => { btn.textContent = txt; }, 3000);
+  } catch (e) {
+    btn.textContent = e.codigo === "clave" ? txt : (e.message === "Failed to fetch" ? "Sin conexión. Toca para reintentar" : e.message);
+  } finally { btn.disabled = false; }
+}
 
 function salir(olvidarClave) {
   if (olvidarClave) { estado.clave = null; guardar("agenda.clave", null); guardar("agenda.eventos", null); estado.eventos = []; $("#clave").value = ""; }
