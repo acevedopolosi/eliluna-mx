@@ -151,9 +151,9 @@
       color: var(--c); background: var(--cf); border-radius: 999px; padding: 4px 10px 4px 8px; margin-top: 10px;
     }
     .etiqueta::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-    .evento.cancelado { opacity: .55; }
-    .evento.cancelado::before { background: repeating-linear-gradient(180deg, var(--gris) 0 4px, transparent 4px 8px); }
-    .evento.cancelado .titulo { text-decoration: line-through; text-decoration-color: rgba(0,0,0,.35); }
+    .evento.cancelado { background: #fcfaf9; box-shadow: none; }
+    .evento.cancelado::before { background: #c9bfc2; }
+    .evento.cancelado .hora b, .evento.cancelado .titulo { color: var(--gris); }
     .tag-cancelado { --c: #a33; --cf: #fbeaea; color: #a33; background: #fbeaea; }
     .boton-sec {
       display: block; width: 100%; background: transparent; border: 1px solid var(--linea); color: var(--guinda-oscuro);
@@ -270,6 +270,12 @@
     .boton.peligro { background: transparent; color: #a33; border: 1px solid #efd3d3; margin-top: 10px; box-shadow: none; }
     .boton.peligro[data-seguro] { background: #a33; color: #fff; border-color: #a33; }
     .boton.claro { background: var(--dorado-claro); color: var(--vino); margin-top: 10px; box-shadow: none; }
+    .acciones-sec { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+    .acciones-sec .boton { margin-top: 0; padding: 15px 10px; font-size: .72rem; letter-spacing: .1em; }
+    .nota-acciones { font-size: .76rem; color: var(--gris); margin: 12px 4px 0; line-height: 1.5; }
+    .nota-acciones b { color: var(--texto); }
+    .aviso.flotante { position: fixed; z-index: 30; left: 50%; transform: translateX(-50%); bottom: calc(96px + env(safe-area-inset-bottom)); width: min(92vw, 520px); margin: 0; box-shadow: var(--sombra-l); animation: none; }
+    .aviso .deshacer { margin-left: auto; border: 0; background: var(--tinta); color: #fff; border-radius: 999px; padding: 7px 14px; font-size: .7rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
     .error-form { color: #a33; font-weight: 600; margin-top: 14px; font-size: .86rem; }
 
     .ficha { margin: 18px 0 0; }
@@ -614,11 +620,12 @@ function demo(p) {
   return new Promise((res, rej) => setTimeout(() => {
     if (p.clave !== "demo") { const e = new Error("Clave incorrecta."); e.codigo = "clave"; if (estado.persona) salir(true); return rej(e); }
     if (p.accion === "iniciar") return res({ ok: true, equipo });
-    if (p.accion === "listar") return res({ ok: true, eventos: db.eventos, lugares: db.lugares || [], equipo });
+    if (p.accion === "listar") return res({ ok: true, eventos: db.eventos.filter((x) => x.estado !== "Eliminado"), lugares: db.lugares || [], equipo });
     if (p.accion === "crear") db.eventos.push({ id: Math.random().toString(16).slice(2, 10), ...p.evento, estado: "Activo", creado_por: p.persona, creado_en: ahora, modificado_por: "", modificado_en: "" });
     const ev = db.eventos.find((x) => x.id === p.id);
     if (p.accion === "editar") Object.assign(ev, p.evento, { modificado_por: p.persona, modificado_en: ahora });
     if (p.accion === "cancelar") Object.assign(ev, { estado: "Cancelado", modificado_por: p.persona, modificado_en: ahora });
+    if (p.accion === "eliminar") Object.assign(ev, { estado: "Eliminado", modificado_por: p.persona, modificado_en: ahora });
     if (p.accion === "reactivar") Object.assign(ev, { estado: "Activo", modificado_por: p.persona, modificado_en: ahora });
     db.lugares = db.lugares || [];
     if ((p.accion === "crear" || p.accion === "editar") && ((p.evento.lat !== "" && p.evento.lng !== "") || p.evento.mapa)) {
@@ -626,7 +633,7 @@ function demo(p) {
       db.lugares.push({ nombre: p.evento.ubicacion, lat: String(p.evento.lat), lng: String(p.evento.lng), mapa: p.evento.mapa });
     }
     guardar("agenda.demo", db);
-    res({ ok: true, eventos: db.eventos, lugares: db.lugares });
+    res({ ok: true, eventos: db.eventos.filter((x) => x.estado !== "Eliminado"), lugares: db.lugares });
   }, 250));
 }
 
@@ -643,6 +650,19 @@ function aviso(texto, tipo) {
   const a = $("#aviso");
   a.innerHTML = texto ? `<div class="aviso ${tipo || ""}">${esc(texto)}</div>` : "";
 }
+
+let esperaDeshacer = null;
+function avisoDeshacer(id, nombre) {
+  clearTimeout(esperaDeshacer);
+  $("#aviso").innerHTML = `<div class="aviso flotante"><span>Se eliminó «${esc(nombre)}».</span><button type="button" class="deshacer" data-deshacer="${esc(id)}">Deshacer</button></div>`;
+  esperaDeshacer = setTimeout(() => aviso(""), 8000);
+}
+$("#aviso").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("[data-deshacer]"); if (!b) return;
+  b.disabled = true; b.textContent = "…";
+  try { const r = await api("reactivar", { id: b.dataset.deshacer }); ponerEventos(r.eventos); $("#aviso").innerHTML = `<div class="aviso flotante">Listo, el evento volvió a la agenda.</div>`; setTimeout(() => aviso(""), 3500); }
+  catch (er) { if (er.codigo !== "clave") aviso("No se pudo deshacer. Intenta de nuevo.", "error"); }
+});
 
 async function actualizar(silencioso) {
   if (!silencioso) aviso("Cargando agenda…");
@@ -1053,12 +1073,17 @@ function abrirDetalle(id) {
     </dl>
     <div class="registro">
       Agendó <strong>${esc(e.creado_por)}</strong> · ${esc(cuando(e.creado_en))}
-      ${e.modificado_por ? `<br>${canc ? "Canceló" : "Último cambio"}: <strong>${esc(e.modificado_por)}</strong> · ${esc(cuando(e.modificado_en))}` : ""}
+      ${e.modificado_por ? `<br>${canc ? "Lo marcó cancelado" : "Último cambio"}: <strong>${esc(e.modificado_por)}</strong> · ${esc(cuando(e.modificado_en))}` : ""}
     </div>`;
-  $("#det-acciones").innerHTML = canc
-    ? `<button class="boton claro" type="button" data-acc="reactivar">Reactivar evento</button>`
+  $("#det-acciones").innerHTML = (canc
+    ? `<button class="boton" type="button" data-acc="reactivar">Sí se hará (reactivar)</button>
+       <div class="acciones-sec"><button class="boton peligro" type="button" data-acc="eliminar">Eliminar</button></div>`
     : `<button class="boton" type="button" data-acc="editar">Editar</button>
-       <button class="boton peligro" type="button" data-acc="cancelar">Cancelar evento</button>`;
+       <div class="acciones-sec">
+         <button class="boton claro" type="button" data-acc="cancelar">Se canceló</button>
+         <button class="boton peligro" type="button" data-acc="eliminar">Eliminar</button>
+       </div>`) +
+    `<p class="nota-acciones">${canc ? "" : "<b>Se canceló:</b> sigue en la agenda marcado como cancelado. "}<b>Eliminar:</b> si se agendó por error; desaparece de la agenda.</p>`;
   $("#det-acciones").dataset.id = id;
   $("#error-det").hidden = true;
   abrir("#velo-detalle");
@@ -1071,16 +1096,17 @@ $("#det-acciones").addEventListener("click", async (ev) => {
   const id = $("#det-acciones").dataset.id, acc = b.dataset.acc;
   const e = estado.eventos.find((x) => x.id === id);
   if (acc === "editar") return abrirFormulario(e);
-  if (acc === "cancelar" && !b.dataset.seguro) {
+  if (acc === "eliminar" && !b.dataset.seguro) {
     b.dataset.seguro = "1";
-    b.textContent = "Toca otra vez para confirmar la cancelación";
+    b.textContent = "¿Seguro? Toca otra vez";
     return;
   }
   b.disabled = true;
   try {
     const r = await api(acc, { id });
     ponerEventos(r.eventos);
-    abrirDetalle(id);
+    if (acc === "eliminar") { cerrarHojas(); avisoDeshacer(id, e ? e.nombre : ""); }
+    else abrirDetalle(id);
   } catch (er) {
     if (er.codigo !== "clave") { $("#error-det").textContent = er.message === "Failed to fetch" ? "Sin conexión. Intenta de nuevo." : er.message; $("#error-det").hidden = false; }
   } finally { b.disabled = false; }
